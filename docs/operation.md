@@ -38,6 +38,26 @@ Go API for error details. Treat a publication error as an unknown outcome.
 Call recover before inspecting the exported state. Never retry init as
 an automatic recovery action.
 
+## Retrying a scheduled slice
+
+For a queue that can deliver a job twice, capture the input once with
+`Recover`. Save its 136-byte snapshot with the job. Reconstruct the same
+input with `Program.Restore` on every retry.
+
+```go
+next, err := ccm.ResumeIf(dir, input, budget)
+```
+
+The worker recovers, compares the entire input and commits under one lock.
+`ccm.ErrStale` means the input no longer matches. Reconcile the current
+state before scheduling new work. A mismatch alone cannot tell you which
+job advanced it. A retry with a fresh input is a new job. Plain `Resume`
+always requests the next slice.
+
+The [meter example](../example_test.go) drops each reply and retries the
+same job. Run it with
+`go test -run '^ExampleResumeIf$' -v .`.
+
 ## Start and restart
 
 Initialize once using the README example. Substitute the command below

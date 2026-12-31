@@ -168,6 +168,20 @@ func Recover(dir string) (State, error) {
 
 // Resume recovers any committed generation and executes one additional slice.
 func Resume(dir string, budget uint64) (State, error) {
+	return resume(dir, budget, nil)
+}
+
+// ErrStale means the recovered checkpoint differs from the scheduled input.
+var ErrStale = errors.New("checkpoint changed")
+
+// ResumeIf executes one slice only if expected is still the current checkpoint.
+// Retain the same expected state across retries, including after a lost reply.
+// Recovery, comparison and publication share the directory lock.
+func ResumeIf(dir string, expected State, budget uint64) (State, error) {
+	return resume(dir, budget, &expected)
+}
+
+func resume(dir string, budget uint64, expected *State) (State, error) {
 	if budget == 0 {
 		return State{}, ErrBudget
 	}
@@ -178,6 +192,9 @@ func Resume(dir string, budget uint64) (State, error) {
 	defer m.lock.Close()
 	if e = m.recover(); e != nil {
 		return State{}, e
+	}
+	if expected != nil && m.state != *expected {
+		return State{}, ErrStale
 	}
 	next, e := m.program.Advance(m.state, budget)
 	if e != nil {

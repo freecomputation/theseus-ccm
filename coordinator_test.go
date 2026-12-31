@@ -142,10 +142,19 @@ func child(t *testing.T, mode string) *exec.Cmd {
 }
 func TestProcessBoundary(t *testing.T) {
 	dir := newRun(t)
+	input, e := Recover(dir)
+	if e != nil {
+		t.Fatal(e)
+	}
 	cmd := child(t, "cut")
 	cmd.Env = append(cmd.Env, "CCM_TEST_DIR="+dir)
 	if e := cmd.Run(); e == nil || cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != 71 {
 		t.Fatal(e)
+	}
+	// The journal committed but the child died before refreshing state.
+	// A redelivery must compare against the recovered generation.
+	if _, e := ResumeIf(dir, input, 123); e != ErrStale {
+		t.Fatal("redelivery after crash", e)
 	}
 	v, e := Recover(dir)
 	if e != nil || v.steps != 123 {

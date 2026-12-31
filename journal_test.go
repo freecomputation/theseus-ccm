@@ -107,3 +107,29 @@ func TestRejectJournalDamage(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestResumeIf(t *testing.T) {
+	dir := newRun(t)
+	first, err := Resume(dir, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := first
+	stale.reg[3]++
+	if _, err := ResumeIf(dir, stale, 2); err != ErrStale {
+		t.Fatal("same count, different state", err)
+	}
+	if _, err := ResumeIf(dir, first, 0); err != ErrBudget {
+		t.Fatal(err)
+	}
+	next, err := ResumeIf(dir, first, 2)
+	if err != nil || next.Steps() != 13 {
+		t.Fatal(next, err)
+	}
+	if _, err := ResumeIf(dir, first, 2); err != ErrStale {
+		t.Fatal("duplicate", err)
+	}
+	if saved, err := Recover(dir); err != nil || saved != next {
+		t.Fatal("stale request advanced state", err)
+	}
+}
