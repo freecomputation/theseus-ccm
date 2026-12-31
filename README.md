@@ -38,6 +38,10 @@ copied checkpoints can fork.
 
 Licensed under the GNU Affero General Public License v3. See LICENSE.
 
+[![theseus-ccm Go source for Advance, Snapshot and Restore, with the 136-byte checkpoint layout](docs/theseus-ccm-core.png)](docs/theseus-ccm-core.png)
+
+[Full-resolution poster (PNG, 3600 × 3548)](https://freecomputation.org/downloads/theseus-ccm-core.png) · [Source code](machine.go)
+
 ## Running an experiment
 
 Go 1.23 or later builds the backend. Python 3 is used only in the research
