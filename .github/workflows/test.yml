@@ -38,3 +38,11 @@ jobs:
             dpkg-deb -x etcd-server_*.deb member
           )
           ETCD="$RUNNER_TEMP/ccm-etcd/member/usr/bin/etcd" go test -count=1 -v -run '^TestRealFencing$' ./internal/quorum
+      - name: Check the continuity proof
+        if: runner.os == 'Linux'
+        working-directory: proof
+        run: |
+          sudo apt-get install --no-install-recommends -y -qq coq
+          coqc --version
+          coqc -q Continuity.v
+          coqchk -silent Continuity
