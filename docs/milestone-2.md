@@ -76,9 +76,10 @@ bash testdata/vm/ssh.sh
 
 The SSH harness requires Linux amd64, Python 3, bash, GNU timeout,
 OpenSSH client and server, ssh-keygen, qemu-aarch64, qemu-i386 and
-qemu-s390x. It uses fresh test keys, a temporary server bound to loopback,
-a forced worker command and a private inventory. It removes its temporary
-files at exit. No existing SSH account configuration is edited.
+qemu-s390x. The test account needs a private, writable home directory.
+The harness creates a temporary directory there for fresh keys, a forced
+worker command and a private inventory. The server binds to loopback.
+The harness removes its files at exit and leaves SSH configuration alone.
 
 Repeat the [cold-boot procedure](milestone-1.md#replication). The second
 Linux guest now uses run with a 333-instruction budget. For the NetBSD

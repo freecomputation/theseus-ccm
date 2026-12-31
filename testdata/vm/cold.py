@@ -59,8 +59,9 @@ def boot(tmp, files, name):
            "-cpu", "max", "-m", "384", "-no-reboot", "-nic", "none", "-display", "none",
            "-monitor", "none", "-serial", "stdio", "-kernel", os.environ["KERNEL"],
            "-initrd", str(archive), "-append", "console=ttyS0 quiet panic=1 rdinit=/init"]
-    output = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            check=True, timeout=180).stdout
+    # The serial console is output-only. Leave the caller's input untouched.
+    output = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, check=True, timeout=180).stdout
     print(output.decode(errors="replace"), flush=True)
     matches = re.findall(rb"CCM-SNAPSHOT=([a-f0-9]{272})", output)
     if len(matches) != 1 or output.count(b"\nPASS") < 2 or b"Kernel panic" in output:
