@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: stable
           cache: false
@@ -32,6 +32,7 @@ jobs:
           PY
           export CGO_ENABLED=0
           go version
+          GOTOOLCHAIN=go1.23.12 go test -count=1 ./...
           go build -o ./theseus-ccm ./cmd/theseus-ccm
           python3 testdata/handoff.py ./theseus-ccm
           cp results/program local/
@@ -97,7 +98,7 @@ jobs:
           DOCKER
       - name: Check independent boots, cross-architecture replay, SSH retry and quorum recovery
         run: |
-          docker run --rm --network none -i -v "$PWD:/src:ro" ccm-lab bash -eu <<'LAB'
+          cat >results/check.sh <<'LAB'
           cd /src
           export GOTOOLCHAIN=local GOFLAGS=-buildvcs=false PYTHONDONTWRITEBYTECODE=1
           export KERNEL=$(echo /guest/boot/vmlinuz-*) MODULES=/guest
@@ -117,3 +118,8 @@ jobs:
           python3 -u testdata/vm/cluster.py || rc=1
           exit "$rc"
           LAB
+          set -o pipefail
+          docker run --rm --network none -v "$PWD:/src:ro" ccm-lab bash -eu /src/results/check.sh | tee "$RUNNER_TEMP/replay.log"
+          for marker in 'PASS: two cold boots' 'PASS arm64 step 2489' 'PASS 386 step 2933' 'PASS s390x step 4003' 'PASS: lost reply replayed exactly' 'PASS: replicated handoff'; do
+            grep -Fq "$marker" "$RUNNER_TEMP/replay.log"
+          done
