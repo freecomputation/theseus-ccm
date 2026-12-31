@@ -9,6 +9,9 @@ import (
 )
 
 func run(args []string) int {
+	if len(args) > 0 && args[0] == "cluster" {
+		return cluster(args[1:])
+	}
 	if len(args) == 1 && args[0] == "slice" {
 		if ccm.ServeSlice(os.Stdin, os.Stdout) != nil {
 			return 1
