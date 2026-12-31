@@ -1,0 +1,120 @@
+# Operating theseus-ccm
+
+A **coordinator** owns one private local directory and holds its exclusive
+lock for the entire run. **Executors** evaluate bounded arithmetic slices.
+A worker receives program bytes and a portable state. It cannot commit
+through the protocol. An unreachable machine can be replaced between slices
+without transferring an open file, process image or disk lock.
+
+## Commands
+
+Build the same Go executable for each participant's native OS and CPU.
+The Go library has no external module dependencies. Only remote execution
+requires an existing OpenSSH client and configured SSH accounts. All paths
+below are relative to the caller unless absolute.
+
+| Invocation | Behavior |
+| --- | --- |
+| `theseus-ccm init DIR ID` | Create generation zero in an existing private directory holding a validated program. ID is 32 hex digits. |
+| `theseus-ccm resume DIR N` | Recover and execute one positive, unsigned 64-bit instruction budget. |
+| `theseus-ccm recover DIR` | Reconcile journal and export without executing any instructions. |
+| `theseus-ccm run DIR N` | Repeatedly execute locally and commit until halted or interrupted. |
+| `theseus-ccm run DIR N FILE` | Use the authorized executor inventory in FILE. |
+| `theseus-ccm slice` | Read a single binary work request on stdin and write its reply to stdout. |
+
+For run and slice, N ranges from 1 through 10,000,000. A YIELD ends
+the current slice. In run mode the next slice can begin immediately on a
+different executor. Use resume for externally paced intermittent work.
+A halted run is idempotent. Interrupt or terminate a running coordinator
+to stop scheduling. An in-flight local slice can take up to its budget
+to stop. An interrupted publication may finish before exit.
+
+Exit 0 means success. Exit 10 means a suspended resume or graceful
+cancellation. Exit 1 indicates failure, including lock contention, a missing
+file or invalid state. Exit 64 indicates invalid arguments. Consult the
+Go API for error details. Treat a publication error as an unknown outcome.
+Call recover before inspecting the exported state. Never retry init as
+an automatic recovery action.
+
+## Start and restart
+
+Initialize once using the README example. Substitute the command below
+for the last resume to finish automatically.
+
+```sh
+./theseus-ccm run run 333
+```
+
+To resume after reboot, configure the host process manager to invoke the
+same run command against the same directory. The optional Linux user unit
+in [examples](../examples/theseus-ccm.service) expects the binary under
+`~/.local/bin` and an initialized directory at `~/.local/state/theseus-ccm`.
+It retries failures with rate limiting and stops on normal completion.
+Use a BSD supervisor or Windows scheduled task with the same arguments
+on those systems. The executable never installs itself or enables a service.
+
+## Automatic host handoff
+
+Use a dedicated unprivileged account on each authorized host. Install the
+matching executable on its noninteractive PATH. Configure SSH aliases,
+host keys and authentication separately. Restrict the account to the
+fixed command `theseus-ccm slice` with no forwarding or PTY. Send no shell
+startup output on stdout. The entire computation is visible to each worker.
+Use trusted workers only. The coordinator checks the request binding,
+state structure, program, ID, step range and suspension boundary. An
+authorized but dishonest executor could still return incorrect arithmetic.
+
+Create a private plain-text inventory outside DIR. For example, the
+following configuration prefers rotating through two SSH aliases and the
+coordinator itself.
+
+```text
+lab-a
+lab-b
+local
+```
+
+```sh
+./theseus-ccm run run 100000 ./hosts
+```
+
+The alias local is reserved. Omit it to require remote execution.
+Host names may contain ASCII letters, digits, underscores, hyphens and
+dots and cannot start with a hyphen. Blank lines and full-line comments
+beginning with # are ignored. The file limit is 16 KiB. Publish updates
+with a same-directory rename. The coordinator rereads the inventory
+between slices and retry rounds. Removing a peer affects subsequent
+rounds. It does not revoke a request already dispatched.
+
+Each request uses one SSH process, a 30-second deadline, batch mode,
+strict host key checking and no connection sharing. Failed requests
+advance to the next executor using the same candidate input. A failed
+round or empty inventory waits 1, 2, 4, 8, 16, then 30 seconds between
+checks. A missing or malformed inventory stops the run. Use an empty
+file to pause. No network enumeration or peer solicitation occurs.
+
+## Binary protocol
+
+One request per stream. Integers are big-endian. Request length is 152
+bytes plus the program. The first eight bytes are ASCII TCCMW001, followed
+by an eight-byte budget, a 136-byte snapshot and the immutable program
+through EOF. The reply is exactly 168 bytes, a 32-byte SHA-256 digest
+of the full request followed by the resulting snapshot. Only successful
+process exits with a valid reply are eligible for publication. This digest
+binds replies to requests. The SSH transport supplies peer authentication.
+
+## Limits and recovery
+
+There is one publication authority. A lost reply may repeat pure
+arithmetic, while only one successor is committed. The same program must
+remain in place for the entire session. Never use two independently copied
+directories as active coordinators. No lease election or replicated storage
+is implemented. Loss of the coordinator disk requires a backup. During a
+partition, a coordinator with no available workers waits.
+
+To relocate the coordinator, disable automatic restarts, stop it, run
+recover successfully and copy only program and state into an empty
+private directory on the destination. Confirm the ID and counter before
+resuming. Retain the source offline. Never mix old workers with a
+journal-enabled directory. A previous version can modify state without
+updating the journal.

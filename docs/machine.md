@@ -62,12 +62,26 @@ the stable lock file. Never unlink that file while workers may run. Unix uses
 nonblocking flock and Windows uses a handle with no sharing. Process death
 releases ownership. A stale lock filename alone does not imply ownership.
 
-The worker validates the input, computes privately, writes and flushes a
-temporary file in the same directory, closes it and renames it over state.
-Unix then syncs the directory. A failure after rename can mean the new state
-is visible despite a nonzero exit. Inspect the committed counter before
-retrying. An interrupted slice can be recomputed from the previous commit.
-Orphan .pending-* files are ignored. Remove them only with all writers stopped.
+Generation zero needs only state. Each further transition publishes a
+272-byte journal containing the preceding and succeeding snapshots, in
+that order, then replaces state with the new portable snapshot. The
+journal replacement is the commit point. Both files use a flushed, closed
+temporary file in the same directory followed by rename. Unix also syncs
+the directory after each rename. An unchanged halted state needs no write.
+
+On startup each command that consumes state validates the export and,
+when present, both journal snapshots. They must describe the same program
+and identity, with a strictly increasing instruction count and a runnable
+predecessor. If the export matches the predecessor, recovery republishes
+the successor. If it matches the successor, recovery does nothing. An
+unrelated, missing or corrupt export or invalid journal stops the operation.
+With no journal a valid standalone snapshot is accepted for import or
+legacy migration. Protect the journal against deletion. A valid older pair
+can be replayed by a writer with access to the directory.
+
+A post-rename error can leave a committed transition. Recover before
+export or retry. Uncommitted arithmetic may be repeated. Orphan
+.pending-* files are ignored. Remove them only with all writers stopped.
 
 This model relies on the local filesystem's replacement semantics. Windows
 has no directory flush in this adapter. Do not assume atomic replacement

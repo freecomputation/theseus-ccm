@@ -21,3 +21,9 @@ jobs:
       - run: go vet ./...
       - run: go test -count=3 -cover ./...
       - run: go build ./cmd/theseus-ccm
+      - name: Interrupt and restart live coordinators
+        if: runner.os == 'Linux'
+        run: |
+          python3 testdata/vm/interrupt.py ./theseus-ccm
+          python3 testdata/vm/restart.py ./theseus-ccm
+          go test -race ./...

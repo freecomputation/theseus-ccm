@@ -4,6 +4,22 @@ Continuous Computation Machine is a backend experiment in preserving a
 computation across changes of process, kernel and hardware. No desktop,
 dashboard, network listener or privileged service is required.
 
+## Continuous and intermittent operation
+
+A single coordinator can execute locally, rotate through authorized SSH
+workers or wait for a worker to return. Each successful slice commits a
+recoverable generation. Restart the coordinator against the same private
+directory to continue. The portable checkpoint remains 136 bytes.
+
+| Mode | Command |
+| --- | --- |
+| Continuous local execution | `theseus-ccm run DIR 100000` |
+| Automatic worker handoff | `theseus-ccm run DIR 100000 HOSTS` |
+| One scheduled slice | `theseus-ccm resume DIR 100000` |
+| Recover without advancing | `theseus-ccm recover DIR` |
+
+[Operating guide](docs/operation.md) · [Recovery and handoff trials](docs/milestone-2.md)
+
 ## Milestone 1 — interrupted execution
 
 Take a deterministic program and its input state. Execute bounded slices,
@@ -32,9 +48,9 @@ and arbitrary embedded targets are outside this milestone.
 
 The initial instruction set has no I/O or external calls. That makes it
 safe to repeat uncommitted arithmetic after a crash. Exactly-once external
-effects would require a separate protocol. The operator owns transfer and
-must stop the source before starting the destination. Two independently
-copied checkpoints can fork.
+effects would require a separate protocol. The coordinator owns publication.
+Stop it before relocating its directory. Independently copied checkpoints
+can fork.
 
 Licensed under the GNU Affero General Public License v3. See LICENSE.
 
@@ -61,14 +77,14 @@ echo "$?"     # 10, intentionally suspended
 echo "$?"     # 0, halted
 ```
 
-The worker is silent. A scheduler supplies one positive instruction budget
-per invocation. Exit 10 means more work remains after a yield or exhausted
+The local commands are silent. The resume command takes one positive
+instruction budget per invocation. Exit 10 means more work remains after a yield or exhausted
 budget. Exit 0 means successful initialization or a halted machine. Exit 64
 means invalid arguments. Exit 1 indicates an operational failure. Inspect the
 returned Go error through the library for diagnostics. No scheduler, startup
 task, privileged hooks or network service are installed.
 
-To transfer, quiesce all writers and copy only `program` and `state` to
+To transfer, stop all writers, run `theseus-ccm recover run` and copy only `program` and `state` to
 a new private directory. Use the destination's native worker and call
 `resume` there. Never reinitialize an existing computation. An absent or
 damaged checkpoint fails closed. Keep a separate backup before experiments.
@@ -76,7 +92,8 @@ damaged checkpoint fails closed. Keep a separate backup before experiments.
 For embedded use, call `ccm.Decode`, then `Program.Start` or
 `Program.Restore`, followed by `Program.Advance` and `State.Snapshot`.
 Use `ccm.Initialize` and `ccm.Resume` for the same file transactions as
-the worker. Discard returned state on error.
+the worker. Use `ccm.Run` with a context and an inventory for continuous
+execution. Discard returned state on error.
 
 - [Execution rules and checkpoint layout](docs/machine.md)
 - [Milestone 1 trials and replication](docs/milestone-1.md)

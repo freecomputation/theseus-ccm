@@ -1,0 +1,17 @@
+[Unit]
+Description=theseus-ccm local computation
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=exec
+ExecStart=%h/.local/bin/theseus-ccm run %h/.local/state/theseus-ccm 100000
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=64
+SuccessExitStatus=10
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target
