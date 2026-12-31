@@ -74,6 +74,18 @@ Proof.
     split; [exact W|exact (Nat.le_trans _ _ _ L M)].
 Qed.
 
+Definition execute start ts := fold_left submit ts (0, start).
+
+Corollary agreement start xs ys :
+  fst (execute start xs) = fst (execute start ys) ->
+  snd (execute start xs) = snd (execute start ys).
+Proof.
+  intro equal.
+  assert (path : forall ts, snd (execute start ts) = walk (fst (execute start ts)) start).
+  { intro ts. exact (proj1 (continuity start (0, start) ts eq_refl)). }
+  rewrite (path xs), (path ys), equal. reflexivity.
+Qed.
+
 Theorem stale_forever start c t ts : aligned start c -> fst t < fst c ->
   let later := fold_left submit ts c in submit later t = later.
 Proof.
@@ -88,4 +100,5 @@ End Continuity.
 
 Print Assumptions slice_progress.
 Print Assumptions continuity.
+Print Assumptions agreement.
 Print Assumptions stale_forever.

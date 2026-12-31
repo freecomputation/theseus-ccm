@@ -24,6 +24,7 @@ jobs:
       - name: Interrupt and restart live coordinators
         if: runner.os == 'Linux'
         run: |
+          python3 testdata/handoff.py ./theseus-ccm
           python3 testdata/vm/interrupt.py ./theseus-ccm
           python3 testdata/vm/restart.py ./theseus-ccm
           go test -race -v ./...
