@@ -3,7 +3,8 @@
 set -euo pipefail
 umask 077
 test "$(id -u)" -ne 0 || { echo "Run as an ordinary user" >&2; exit 1; }
-d=$(mktemp -d)
+# Keep the authorized key under a private home for sshd's path checks.
+d=$(mktemp -d "$HOME/.ccm-ssh.XXXXXXXX")
 pid=
 cleanup() {
  if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" || true; fi

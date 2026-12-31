@@ -32,7 +32,10 @@ jobs:
           PY
           export CGO_ENABLED=0
           go version
+          GOTOOLCHAIN=go1.23.12 go version
           GOTOOLCHAIN=go1.23.12 go test -count=1 ./...
+          gofmt -l .
+          go test -run='^$' -fuzz='^FuzzMachine$' -fuzztime=30s -parallel=2 .
           go build -o ./theseus-ccm ./cmd/theseus-ccm
           python3 testdata/handoff.py ./theseus-ccm
           cp results/program local/
@@ -110,7 +113,12 @@ jobs:
           "$QEMU" --version
           echo "$KERNEL"
           rc=0
-          python3 -u testdata/vm/cold.py || rc=1
+          echo after-boot >"$RESULTS/input"
+          exec 3<"$RESULTS/input"
+          python3 -u testdata/vm/cold.py <&3 || rc=1
+          read -r marker <&3 && test "$marker" = after-boot || exit 1
+          echo 'PASS: cold boot preserved caller input'
+          exec 3<&-
           cmp "$RESULTS/first" results/linux-777 || rc=1
           cmp "$RESULTS/last" results/last || rc=1
           python3 -u testdata/vm/relay.py results/bsd-mid || rc=1
@@ -120,6 +128,6 @@ jobs:
           LAB
           set -o pipefail
           docker run --rm --network none -v "$PWD:/src:ro" ccm-lab bash -eu /src/results/check.sh | tee "$RUNNER_TEMP/replay.log"
-          for marker in 'PASS: two cold boots' 'PASS arm64 step 2489' 'PASS 386 step 2933' 'PASS s390x step 4003' 'PASS: lost reply replayed exactly' 'PASS: replicated handoff'; do
+          for marker in 'PASS: cold boot preserved caller input' 'PASS: two cold boots' 'PASS arm64 step 2489' 'PASS 386 step 2933' 'PASS s390x step 4003' 'PASS: lost reply replayed exactly' 'PASS: replicated handoff'; do
             grep -Fq "$marker" "$RUNNER_TEMP/replay.log"
           done
