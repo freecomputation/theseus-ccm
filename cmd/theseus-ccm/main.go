@@ -9,6 +9,32 @@ import (
 )
 
 func run(args []string) int {
+	if len(args) == 1 && args[0] == "slice" {
+		if ccm.ServeSlice(os.Stdin, os.Stdout) != nil {
+			return 1
+		}
+		return 0
+	}
+	if len(args) == 2 && args[0] == "recover" {
+		if _, e := ccm.Recover(args[1]); e != nil {
+			return 1
+		}
+		return 0
+	}
+	if (len(args) == 3 || len(args) == 4) && args[0] == "run" {
+		n, e := strconv.ParseUint(args[2], 10, 64)
+		if e != nil {
+			return 64
+		}
+		path := ""
+		if len(args) == 4 {
+			path = args[3]
+			if path == "" {
+				return 64
+			}
+		}
+		return continuous(args[1], n, path)
+	}
 	if len(args) != 3 {
 		return 64
 	}

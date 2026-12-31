@@ -41,7 +41,7 @@ func main() {
 		command(0, "/worker", "init", "/run", "00112233445566778899aabbccddeeff")
 		command(10, "/worker", "resume", "/run", "777")
 	} else {
-		command(0, "/worker", "resume", "/run", "5000")
+		command(0, "/worker", "run", "/run", "333")
 		command(0, "/worker", "resume", "/run", "1")
 	}
 	data, e := os.ReadFile("/run/state")
