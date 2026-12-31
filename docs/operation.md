@@ -62,9 +62,11 @@ matching executable on its noninteractive PATH. Configure SSH aliases,
 host keys and authentication separately. Restrict the account to the
 fixed command `theseus-ccm slice` with no forwarding or PTY. Send no shell
 startup output on stdout. The entire computation is visible to each worker.
-Use trusted workers only. The coordinator checks the request binding,
-state structure, program, ID, step range and suspension boundary. An
-authorized but dishonest executor could still return incorrect arithmetic.
+Use workers you trust with these data. Both coordinators replay each
+successful proposal locally and compare the complete state before
+publication. A wrong register, early stop or incorrect halt fails the
+comparison. This costs an extra evaluation, including for a local worker.
+Use `resume` for a single local evaluation.
 
 Create a private plain-text inventory outside DIR. For example, the
 following configuration prefers rotating through two SSH aliases and the

@@ -74,11 +74,11 @@ func Run(ctx context.Context, dir string, budget uint64, inventory Inventory) (S
 			if e = ctx.Err(); e != nil {
 				return m.state, e
 			}
-			if errors.Is(err, ErrOverflow) {
-				return m.state, err
-			}
-			if err != nil || !m.accept(next, n) {
+			if err != nil || !m.program.VerifySlice(m.state, n, next) {
 				continue
+			}
+			if e = ctx.Err(); e != nil {
+				return m.state, e
 			}
 			if e = m.commit(next); e != nil {
 				return State{}, e
@@ -100,12 +100,9 @@ func Run(ctx context.Context, dir string, budget uint64, inventory Inventory) (S
 	return m.state, nil
 }
 
-// Structural checks for trusted workers. A shorter slice must end in YIELD
-// or HALT. These checks cannot prove correct arithmetic on a hostile peer.
-func (m *session) accept(v State, n uint64) bool {
-	if !m.program.valid(v) || v.id != m.state.id || v.steps <= m.state.steps {
-		return false
-	}
-	delta := v.steps - m.state.steps
-	return delta <= n && (v.halted || delta == n || (v.pc > 0 && Opcode(m.program.code[4*(v.pc-1)]) == Yield))
+// VerifySlice replays one slice and compares the complete machine state.
+// A valid checkpoint alone says nothing about the arithmetic that produced it.
+func (p Program) VerifySlice(before State, budget uint64, after State) bool {
+	want, err := p.Advance(before, budget)
+	return err == nil && after == want
 }

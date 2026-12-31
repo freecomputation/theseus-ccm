@@ -178,3 +178,30 @@ func TestRunOverflow(t *testing.T) {
 		t.Fatal(v, e)
 	}
 }
+
+func TestWrongResultCannotCommit(t *testing.T) {
+	dir := newRun(t)
+	bad := func(_ context.Context, p Program, s State, n uint64) (State, error) {
+		v, err := p.Advance(s, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A faulty worker can produce a well-formed checkpoint with a valid
+		// checksum, the right PC and step count, and a wrong register.
+		v.reg[2]++
+		raw := v.Snapshot()
+		v, err = p.Restore(raw[:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got, err := Run(ctx, dir, 5000, func() ([]Executor, error) {
+		return []Executor{bad, Local}, nil
+	})
+	if err != nil || !got.Halted() || got.reg[2] != 500500 {
+		t.Fatal(got, err)
+	}
+}

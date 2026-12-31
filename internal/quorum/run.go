@@ -110,15 +110,7 @@ func (a *candidate) round(ctx context.Context, inventory ccm.Inventory) (bool, t
 		if ctx.Err() != nil {
 			return false, 0, ctx.Err()
 		}
-		if e != nil {
-			continue
-		}
-		// Remote executors cannot choose an alternate state for the quorum.
-		want, e := v.Program.Advance(v.State, budget)
-		if e != nil {
-			return false, 0, e
-		}
-		if next != want {
+		if e != nil || !v.Program.VerifySlice(v.State, budget, next) {
 			continue
 		}
 		if e = a.commit(ctx, v, next); e != nil {
