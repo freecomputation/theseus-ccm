@@ -49,10 +49,19 @@ type Client struct {
 	prefix string
 }
 
+func validNode(node string) bool {
+	const alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-"
+	return len(node) >= 1 && len(node) <= 64 && strings.Trim(node, alphabet) == ""
+}
+
+func validOwner(value []byte) bool {
+	node, nonce, _ := strings.Cut(string(value), "/")
+	return validNode(node) && len(nonce) == 32 && strings.Trim(nonce, "0123456789abcdef") == ""
+}
+
 func Open(cfg Config) (*Client, error) {
 	id, e := hex.DecodeString(cfg.ID)
-	if e != nil || len(id) != 16 || len(cfg.Node) < 1 || len(cfg.Node) > 64 ||
-		strings.Trim(cfg.Node, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") != "" ||
+	if e != nil || len(id) != 16 || !validNode(cfg.Node) ||
 		cfg.Budget == 0 || cfg.Budget > ccm.MaxSlice || cfg.TTL < 5 || cfg.TTL > 3600 || cfg.Interval < 0 || cfg.Interval > cfg.TTL*250 {
 		return nil, ErrConfig
 	}
@@ -89,6 +98,7 @@ func Open(cfg Config) (*Client, error) {
 
 type obj map[string]any
 type kv struct {
+	Key   []byte `json:"key"`
 	Value []byte `json:"value"`
 	Mod   string `json:"mod_revision"`
 	Lease string `json:"lease"`
@@ -119,15 +129,16 @@ func (c *Client) post(ctx context.Context, path string, in obj) (result, error) 
 		return result{}, fmt.Errorf("%w: %v", ErrUnavailable, e)
 	}
 	defer r.Body.Close()
-	body, e := io.ReadAll(io.LimitReader(r.Body, 512*1024))
-	if e != nil || r.StatusCode != 200 {
+	const limit = 512 * 1024
+	body, e := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if e != nil || r.StatusCode != http.StatusOK {
 		if r.StatusCode == http.StatusForbidden || r.StatusCode == http.StatusUnauthorized || r.StatusCode == http.StatusNotFound {
 			return result{}, ErrConfig
 		}
 		return result{}, fmt.Errorf("%w: HTTP %d", ErrUnavailable, r.StatusCode)
 	}
 	var out result
-	if json.Unmarshal(body, &out) != nil {
+	if len(body) > limit || json.Unmarshal(body, &out) != nil {
 		return result{}, ErrUnavailable
 	}
 	return out, nil
@@ -190,8 +201,9 @@ func positive(s string) bool { n, e := strconv.ParseInt(s, 10, 64); return e == 
 
 // Read uses a single non-serializable (linearizable) transaction for all keys.
 func (c *Client) Read(ctx context.Context) (View, error) {
+	names := [...]string{"program", "state", "owner"}
 	var ops []obj
-	for _, name := range []string{"program", "state", "owner"} {
+	for _, name := range names {
 		ops = append(ops, obj{"request_range": obj{"key": c.key(name)}})
 	}
 	r, e := c.post(ctx, "kv/txn", obj{"success": ops})
@@ -210,12 +222,15 @@ func (c *Client) Read(ctx context.Context) (View, error) {
 		if i == 2 && len(list) == 0 {
 			continue
 		}
-		if len(list) != 1 || !positive(list[0].Mod) {
+		if len(list) != 1 || !positive(list[0].Mod) || !bytes.Equal(list[0].Key, c.key(names[i])) {
 			return View{}, ErrRecord
 		}
 		keys[i] = list[0]
-		leased := keys[i].Lease != "" && keys[i].Lease != "0"
-		if leased != (i == 2) {
+		if i == 2 {
+			if !positive(keys[i].Lease) || !validOwner(keys[i].Value) {
+				return View{}, ErrRecord
+			}
+		} else if keys[i].Lease != "" && keys[i].Lease != "0" {
 			return View{}, ErrRecord
 		}
 	}
@@ -227,7 +242,7 @@ func (c *Client) Read(ctx context.Context) (View, error) {
 	if e != nil || s.ID() != c.id {
 		return View{}, ccm.ErrState
 	}
-	if keys[2].Mod != "" && !strings.Contains(string(keys[2].Value), "/") {
+	if s.Halted() && keys[2].Mod != "" {
 		return View{}, ErrRecord
 	}
 	return View{Program: p, State: s, Revision: keys[1].Mod, programRev: keys[0].Mod, owner: string(keys[2].Value), OwnerRevision: keys[2].Mod}, nil

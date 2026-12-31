@@ -1,7 +1,9 @@
 package quorum
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,6 +55,69 @@ func TestFailClosed(t *testing.T) {
 		})
 		if _, e := c.Read(context.Background()); e == nil {
 			t.Fatal("accepted bad response")
+		}
+	}
+}
+
+func TestRecordShape(t *testing.T) {
+	c, err := Open(config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := []byte{7, 0, 0, 0}
+	p, err := ccm.Decode(code)
+	if err != nil {
+		t.Fatal(err)
+	}
+	begin := p.Start(c.id)
+	end, err := p.Advance(begin, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, stop := begin.Snapshot(), end.Snapshot()
+	good := [3]kv{
+		{Key: c.key("program"), Value: code, Mod: "1"},
+		{Key: c.key("state"), Value: start[:], Mod: "1"},
+		{Key: c.key("owner"), Value: []byte("n1/" + strings.Repeat("a", 32)), Mod: "2", Lease: "9"},
+	}
+	read := func(keys [3]kv, extra bool) error {
+		var replies []obj
+		for _, key := range keys {
+			replies = append(replies, obj{"response_range": obj{"kvs": []kv{key}}})
+		}
+		body, err := json.Marshal(obj{"succeeded": true, "responses": replies})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if extra {
+			body = append(body, strings.Repeat(" ", 512*1024-len(body))...)
+			body = append(body, 'x')
+		}
+		c.http.Transport = transport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(body))}, nil
+		})
+		_, err = c.Read(context.Background())
+		return err
+	}
+	if err := read(good, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := read(good, true); !errors.Is(err, ErrUnavailable) {
+		t.Fatal("accepted a valid prefix of an oversized response", err)
+	}
+	for name, change := range map[string]func(*[3]kv){
+		"wrong key":    func(k *[3]kv) { k[1].Key = c.key("other") },
+		"leased state": func(k *[3]kv) { k[1].Lease = "9" },
+		"bad lease":    func(k *[3]kv) { k[2].Lease = "junk" },
+		"empty node":   func(k *[3]kv) { k[2].Value = k[2].Value[2:] },
+		"short nonce":  func(k *[3]kv) { k[2].Value = []byte("n1/b") },
+		"bad nonce":    func(k *[3]kv) { k[2].Value = []byte("n1/" + strings.Repeat("z", 32)) },
+		"owned halt":   func(k *[3]kv) { k[1].Value = stop[:] },
+	} {
+		keys := good
+		change(&keys)
+		if err := read(keys, false); err != ErrRecord {
+			t.Fatal(name, err)
 		}
 	}
 }

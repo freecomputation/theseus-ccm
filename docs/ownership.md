@@ -127,8 +127,10 @@ state transaction and all candidates exit when they observe the halt.
 
 Keys live at `/theseus-ccm/v1/<lowercase-id>/`. The program and state
 keys are permanent. The owner value combines the node label and a fresh
-128-bit random acquisition token. A single linearizable transaction reads
-all three. A candidate that sees no owner grants a lease, then compares
+128-bit random acquisition token encoded as 32 lowercase hex digits.
+A single linearizable transaction reads all three. The client checks the
+returned keys, the owner format and the lease assignment. A halted state
+must have no owner. A candidate that sees no owner grants a lease, then compares
 all three observed revisions before attaching its token to the absent key.
 The cluster serializes competing proposals.
 
