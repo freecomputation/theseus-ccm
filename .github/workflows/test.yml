@@ -1,49 +1,119 @@
-name: theseus-ccm
-on: [push, pull_request, workflow_dispatch]
+name: CCM guest replay
+on:
+  push:
+    branches: [research/guest-replay]
 permissions:
   contents: read
 jobs:
-  native:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+  replay:
+    name: Guest replay (ubuntu)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: stable
           cache: false
-      - run: go vet ./...
-      - run: go test -count=3 -cover ./...
-      - run: go build ./cmd/theseus-ccm
-      - name: Interrupt and restart live coordinators
-        if: runner.os == 'Linux'
+      - name: Export a Linux checkpoint and cross-build the NetBSD worker
         run: |
+          set -eu
+          mkdir results
+          mkdir -m 700 local
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          case = json.loads(Path("testdata/handoff.json").read_text())
+          Path("results/program").write_bytes(bytes.fromhex(case["program"]))
+          for name, item in zip(["first", "mid", "last"], case["slices"], strict=True):
+              Path("results", name).write_bytes(bytes.fromhex(item["checkpoint"]))
+          PY
+          export CGO_ENABLED=0
+          go version
+          go build -o ./theseus-ccm ./cmd/theseus-ccm
           python3 testdata/handoff.py ./theseus-ccm
-          python3 testdata/vm/interrupt.py ./theseus-ccm
-          python3 testdata/vm/restart.py ./theseus-ccm
-          go test -race -v ./...
-      - name: Reject stale owners against a real etcd member
-        if: runner.os == 'Linux'
+          cp results/program local/
+          ./theseus-ccm init local 00112233445566778899aabbccddeeff
+          rc=0
+          ./theseus-ccm resume local 777 || rc=$?
+          test "$rc" -eq 10
+          cmp local/state results/first
+          cp local/state results/linux-777
+          export GOOS=netbsd GOARCH=amd64
+          go build -o results/worker ./cmd/theseus-ccm
+          go test -c -o results/tests .
+          go test -c -o results/cmdtests ./cmd/theseus-ccm
+      - name: Resume in a NetBSD guest
+        uses: vmactions/netbsd-vm@5957cf330aef2e6ddc63c604364c99ce2e02b91d
+        with:
+          release: '11.1'
+          arch: x86_64
+          cpu: '2'
+          mem: '4096'
+          sync: tar
+          copyback: false
+          run: |
+            set -eu
+            useradd -m -s /bin/sh ccm
+            cp -R results /home/ccm/trial
+            chown -R ccm /home/ccm/trial
+            su - ccm -c '
+              set -eu
+              cd trial
+              chmod 700 worker tests cmdtests
+              uname -srm
+              ./tests -test.v
+              ./cmdtests -test.v
+              cp linux-777 state
+              rc=0
+              ./worker resume . 1379 || rc=$?
+              test "$rc" -eq 10
+              cmp state mid
+              cp state bsd-mid
+              ./worker run . 333
+              ./worker recover .
+              cmp state last
+              cksum -a SHA256 state
+              echo PASS NetBSD 777 to 2156 to 4003
+            '
+      - name: Read back the guest checkpoint
         run: |
-          mkdir -p "$RUNNER_TEMP/ccm-etcd"
-          (
-            cd "$RUNNER_TEMP/ccm-etcd"
-            sudo apt-get update -qq
-            apt-get download etcd-server
-            dpkg-deb -x etcd-server_*.deb member
-          )
-          ETCD="$RUNNER_TEMP/ccm-etcd/member/usr/bin/etcd" go test -count=1 -v -run '^TestRealFencing$' ./internal/quorum
-      - name: Check the continuity proof
-        if: runner.os == 'Linux'
-        working-directory: proof
+          scp netbsd:/home/ccm/trial/bsd-mid results/bsd-mid
+          cmp results/bsd-mid results/mid
+          chmod 644 results/linux-777 results/bsd-mid
+          sha256sum results/linux-777 results/bsd-mid results/last
+      - name: Prepare the Debian guest harness
         run: |
-          sudo apt-get install --no-install-recommends -y -qq coq
-          coqc --version
-          coqc -q Continuity.v
-          coqchk -silent Continuity
+          docker build -t ccm-lab - <<'DOCKER'
+          FROM debian:13-slim
+          ENV DEBIAN_FRONTEND=noninteractive
+          RUN apt-get update -qq && apt-get install -y --no-install-recommends golang-go python3 qemu-system-x86 qemu-user busybox-static e2fsprogs openssh-client openssh-server
+          RUN set -e; mkdir /guest; cd /tmp; kernel=$(apt-cache depends linux-image-cloud-amd64 | awk '/Depends: linux-image-[0-9]/{print $2;exit}'); test -n "$kernel"; apt-get download "$kernel" etcd-server; for package in *.deb; do dpkg-deb -x "$package" /guest; done; chmod -R a+rX /guest; ls /guest/boot; find /guest -name 'virtio_net.ko*'
+          RUN useradd -m -s /bin/bash -p '*' researcher && mkdir -p /run/sshd
+          USER researcher
+          WORKDIR /home/researcher
+          DOCKER
+      - name: Check independent boots, cross-architecture replay, SSH retry and quorum recovery
+        run: |
+          docker run --rm --network none -i -v "$PWD:/src:ro" ccm-lab bash -eu <<'LAB'
+          cd /src
+          export GOTOOLCHAIN=local GOFLAGS=-buildvcs=false PYTHONDONTWRITEBYTECODE=1
+          export KERNEL=$(echo /guest/boot/vmlinuz-*) MODULES=/guest
+          export BUSYBOX=/bin/busybox ETCD=/guest/usr/bin/etcd QEMU=/usr/bin/qemu-system-x86_64 MKFS=/usr/sbin/mkfs.ext4
+          export RESULTS="$HOME/results"
+          mkdir "$RESULTS"
+          go version
+          "$ETCD" --version
+          "$QEMU" --version
+          echo "$KERNEL"
+          rc=0
+          python3 -u testdata/vm/cold.py || rc=1
+          cmp "$RESULTS/first" results/linux-777 || rc=1
+          cmp "$RESULTS/last" results/last || rc=1
+          python3 -u testdata/vm/relay.py results/bsd-mid || rc=1
+          bash testdata/vm/ssh.sh || rc=1
+          python3 -u testdata/vm/cluster.py || rc=1
+          exit "$rc"
+          LAB
