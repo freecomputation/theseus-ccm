@@ -1,0 +1,8 @@
+{
+  "endpoint": "http://127.0.0.1:2379",
+  "id": "00112233445566778899aabbccddeeff",
+  "node": "n1",
+  "budget": 100000,
+  "ttl_seconds": 60,
+  "interval_ms": 100
+}

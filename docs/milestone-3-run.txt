@@ -1,0 +1,20 @@
+booted 3
+booted 1
+booted 2
+seeded  steps 0 revision 2
+owner n1 steps 10 revision 4
+replacement after partition n2 steps 40 revision 9
+former owner caught up n2 steps 130 revision 18
+before VM death n2 steps 130 revision 18
+replacement after VM death n3 steps 150 revision 22
+no quorum: both reads unavailable
+quorum restored n3 steps 170 revision 24
+cold restarting all three persistent disks
+booted 1
+booted 3
+booted 2
+durable restart  steps 170 revision 24
+member 1 final  steps 4003 revision 38
+member 2 final  steps 4003 revision 38
+member 3 final  steps 4003 revision 38
+PASS: replicated handoff, partition, VM loss, no quorum and full cold restart

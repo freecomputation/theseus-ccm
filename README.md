@@ -4,6 +4,32 @@ Continuous Computation Machine is a backend experiment in preserving a
 computation across changes of process, kernel and hardware. No desktop,
 dashboard, network listener or privileged service is required.
 
+## Milestone 3 — replicated ownership
+
+Three candidate processes can now share one computation through an existing
+three-voter etcd cluster. One holds a temporary lease. Every checkpoint
+transaction checks that ownership and the exact input revisions still hold.
+If the coordinator disappears, a surviving candidate resumes automatically
+after lease expiry. Without quorum the cluster cannot commit a successor.
+
+[Deployment and safety model](docs/ownership.md) · [Failure experiments](docs/milestone-3.md)
+
+```sh
+# Once, using a private config and an unused computation ID
+./theseus-ccm cluster seed cluster.json run/program
+
+# On each host, using that host's configuration
+./theseus-ccm cluster run cluster.json
+
+# From a separate process
+./theseus-ccm cluster status cluster.json
+```
+
+Use a private configuration per host, a shared ID and a single trusted
+cluster. The [loopback example](examples/cluster.json) assumes an isolated
+local gateway. Never point candidates for one ID at independent clusters.
+Ordinary local execution and SSH worker rotation do not require etcd.
+
 ## Continuous and intermittent operation
 
 A single coordinator can execute locally, rotate through authorized SSH
@@ -48,8 +74,8 @@ and arbitrary embedded targets are outside this milestone.
 
 The initial instruction set has no I/O or external calls. That makes it
 safe to repeat uncommitted arithmetic after a crash. Exactly-once external
-effects would require a separate protocol. The coordinator owns publication.
-Stop it before relocating its directory. Independently copied checkpoints
+effects would require a separate protocol. In standalone mode the coordinator
+owns publication. Stop it before relocating its directory. Independently copied checkpoints
 can fork.
 
 Licensed under the GNU Affero General Public License v3. See LICENSE.

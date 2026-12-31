@@ -1,4 +1,6 @@
-# Operating theseus-ccm
+# Standalone operation of theseus-ccm
+
+For automatic coordinator replacement see [replicated operation](ownership.md).
 
 A **coordinator** owns one private local directory and holds its exclusive
 lock for the entire run. **Executors** evaluate bounded arithmetic slices.

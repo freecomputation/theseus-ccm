@@ -56,6 +56,10 @@ or an explicit future migration protocol.
 
 ## Publication and failure model
 
+This section covers standalone execution. The optional [replicated
+coordinator](ownership.md) stores the same program and checkpoint in etcd
+and uses revision-checked transactions instead of the local journal.
+
 One directory represents one machine. Use a local filesystem and trusted
 paths with no symlinks or concurrent external edits. All writers must honor
 the stable lock file. Never unlink that file while workers may run. Unix uses
