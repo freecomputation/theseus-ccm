@@ -1,0 +1,7 @@
+cff-version: 1.2.0
+type: software
+title: theseus-ccm
+authors:
+  - name: "theseus-ccm contributors"
+message: "Please cite the software with the commit used in your experiment."
+repository-code: "https://github.com/freecomputation/theseus-ccm"

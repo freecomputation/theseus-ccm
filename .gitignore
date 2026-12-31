@@ -1,0 +1,9 @@
+/theseus-ccm
+/theseus-ccm.exe
+/run/
+/proof/.*.aux
+/proof/*.glob
+/proof/*.vo
+/proof/*.vok
+/proof/*.vos
+__pycache__/

@@ -1,4 +1,4 @@
-// Command theseus-ccm is a silent scheduler worker. See README for exit codes.
+// Command theseus-ccm is a silent scheduler worker. See docs/operation.md for exit codes.
 package main
 
 import (

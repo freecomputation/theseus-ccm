@@ -71,8 +71,8 @@ The gateway's client certificate handling must suit the deployment.
 ### Bootstrap and execution
 
 Build one native binary on each platform with `go build ./cmd/theseus-ccm`.
-Use the bytecode program from the [README](../README.md). Seed once from
-one machine after etcd is healthy.
+Use the program bytes from the [example](operation.md#start-and-restart)
+and a fresh computation ID. Seed once from one machine after etcd is healthy.
 
 ```sh
 ./theseus-ccm cluster seed cluster.json run/program

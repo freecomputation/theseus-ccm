@@ -1,126 +1,68 @@
 # theseus-ccm
 
-Continuous Computation Machine is a backend experiment in preserving a
-computation across changes of process, kernel and hardware. No desktop,
-dashboard, network listener or privileged service is required.
+The **Continuous Computation Machine** carries a computation across
+processes, kernels and processor architectures. Transfer the immutable
+program and a **136-byte checkpoint**. The caller sets an instruction budget.
 
-## Milestone 3 — replicated ownership
-
-Three candidate processes can now share one computation through an existing
-three-voter etcd cluster. One holds a temporary lease. Every checkpoint
-transaction checks that ownership and the exact input revisions still hold.
-If the coordinator disappears, a surviving candidate resumes automatically
-after lease expiry. Without quorum the cluster cannot commit a successor.
-
-[Deployment and safety model](docs/ownership.md) · [Failure experiments](docs/milestone-3.md)
-
-```sh
-# Once, using a private config and an unused computation ID
-./theseus-ccm cluster seed cluster.json run/program
-
-# On each host, using that host's configuration
-./theseus-ccm cluster run cluster.json
-
-# From a separate process
-./theseus-ccm cluster status cluster.json
-```
-
-Use a private configuration per host, a shared ID and a single trusted
-cluster. The [loopback example](examples/cluster.json) assumes an isolated
-local gateway. Never point candidates for one ID at independent clusters.
-Ordinary local execution and SSH worker rotation do not require etcd.
-
-## Continuous and intermittent operation
-
-A single coordinator can execute locally, rotate through authorized SSH
-workers or wait for a worker to return. Each successful slice commits a
-recoverable generation. Restart the coordinator against the same private
-directory to continue. The portable checkpoint remains 136 bytes.
-
-| Mode | Command |
-| --- | --- |
-| Continuous local execution | `theseus-ccm run DIR 100000` |
-| Automatic worker handoff | `theseus-ccm run DIR 100000 HOSTS` |
-| One scheduled slice | `theseus-ccm resume DIR 100000` |
-| Recover without advancing | `theseus-ccm recover DIR` |
-
-[Operating guide](docs/operation.md) · [Recovery and handoff trials](docs/milestone-2.md)
-
-## Milestone 1 — interrupted execution
-
-Take a deterministic program and its input state. Execute bounded slices,
-stop the worker, move the checkpoint and program to a fresh machine and
-continue. Compare **every byte** of the final checkpoint against a single
-uninterrupted run. Repeat at different cut points, including explicit
-yields. Reject malformed programs, incompatible state and competing writers.
-A stopped machine does no work. Time away must not alter the result.
-
-Trinity demonstrated guest conversion and worker replacement. Here the
-continuity boundary is the program's own instruction pointer, registers,
-identity and step count. No live OS process, open descriptor, wall clock
-or host address belongs in that state. This deliberately limits the claim
-to programs written for this machine. Native process migration and live
-kernel replacement remain open problems.
-
-## Implementation decisions
-
-Use Go for both the portable evaluator and the short-lived system process.
-A single standard-library build with CGO disabled needs no installed
-interpreter or C ABI. Fixed-width unsigned arithmetic and explicit byte
-order define the experiment independently of Go's memory layout. Keep
-filesystem locking and publication in small platform-specific files.
-Go's runtime requires a supported host OS and sufficient memory. Bare metal
-and arbitrary embedded targets are outside this milestone.
-
-The initial instruction set has no I/O or external calls. That makes it
-safe to repeat uncommitted arithmetic after a crash. Exactly-once external
-effects would require a separate protocol. In standalone mode the coordinator
-owns publication. Stop it before relocating its directory. Independently copied checkpoints
-can fork.
-
-Licensed under the GNU Affero General Public License v3. See LICENSE.
-
-[![theseus-ccm Go source for Advance, Snapshot and Restore, with the 136-byte checkpoint layout](docs/theseus-ccm-core.png)](docs/theseus-ccm-core.png)
-
-[Full-resolution poster (PNG, 3600 × 3548)](https://freecomputation.org/downloads/theseus-ccm-core.png) · [Source code](machine.go)
+For a fixed program and starting state, the committed instruction count
+determines every checkpoint byte. A [machine-checked proof](proof/Continuity.v)
+establishes agreement and safe retries in the model. The [experiments](docs/milestone-4.md)
+compare Go with an independent interpreter and guest captures.
 
 ## Running an experiment
 
-Go 1.23 or later builds the backend. Python 3 is used only in the research
-harness and this example. Run as an ordinary account in a private local
-directory. Use a different 16-byte ID for each independent computation.
-The fixed ID here reproduces the measured run.
+The library and worker use Go 1.23+ and the standard library. The example
+host uses Python 3. It launches a fresh worker three times and checks
+all 136 bytes at steps 777, 2,156 and 4,003.
 
 ```sh
-go test ./...
+go test -count=1 ./...
 CGO_ENABLED=0 go build -o theseus-ccm ./cmd/theseus-ccm
-mkdir -m 700 run
-python3 -c 'from pathlib import Path; Path("run/program").write_bytes(bytes.fromhex("010003e8 01010001 02020000 04030200 03000100 05000002 07000000"))'
-./theseus-ccm init run 00112233445566778899aabbccddeeff
-./theseus-ccm resume run 777
-echo "$?"     # 10, intentionally suspended
-./theseus-ccm resume run 5000
-echo "$?"     # 0, halted
+python3 testdata/handoff.py ./theseus-ccm
 ```
 
-The local commands are silent. The resume command takes one positive
-instruction budget per invocation. Exit 10 means more work remains after a yield or exhausted
-budget. Exit 0 means successful initialization or a halted machine. Exit 64
-means invalid arguments. Exit 1 indicates an operational failure. Inspect the
-returned Go error through the library for diagnostics. No scheduler, startup
-task, privileged hooks or network service are installed.
+The final checkpoint has this SHA-256 digest.
 
-To transfer, stop all writers, run `theseus-ccm recover run` and copy only `program` and `state` to
-a new private directory. Use the destination's native worker and call
-`resume` there. Never reinitialize an existing computation. An absent or
-damaged checkpoint fails closed. Keep a separate backup before experiments.
+```text
+befc3695521865dfa11abb92ce3e08f4f8e02f72a3e587d4f26202472fa6e038
+```
 
-For embedded use, call `ccm.Decode`, then `Program.Start` or
-`Program.Restore`, followed by `Program.Advance` and `State.Snapshot`.
-Use `ccm.Initialize` and `ccm.Resume` for the same file transactions as
-the worker. Use `ccm.Run` with a context and an inventory for continuous
-execution. Discard returned state on error.
+## Embed
 
-- [Execution rules and checkpoint layout](docs/machine.md)
-- [Milestone 1 trials and replication](docs/milestone-1.md)
-- [Native checks](https://github.com/freecomputation/theseus-ccm/actions)
+In Go, [decode the program](machine.go), then call `Start` or `Restore`,
+`Advance` and `Snapshot`. For a [local job queue](docs/operation.md#retrying-a-scheduled-slice),
+keep the original input and budget with each job.
+
+```go
+next, err := ccm.ResumeIf(dir, input, budget)
+```
+
+A retry compares against the recovered checkpoint under the same lock.
+If the input changed, it returns `ccm.ErrStale`. The [meter example](example_test.go)
+computes 12 Wh from a day of synthetic readings with every job delivered
+twice.
+
+| Use | Entry point |
+| --- | --- |
+| Scheduled slice | [`resume DIR N`](docs/operation.md#start-and-restart) |
+| Continuous local or SSH work | [`run DIR N [HOSTS]`](docs/operation.md#automatic-host-handoff) |
+| Recover without advancing | [`recover DIR`](docs/operation.md#limits-and-recovery) |
+| External host | [`slice` over stdin and stdout](docs/operation.md#binary-protocol) · [test vector](testdata/handoff.json) |
+| Coordinator replacement | [`cluster` commands](docs/ownership.md) with three existing etcd voters |
+
+## Evidence
+
+| Trial | Observation |
+| --- | --- |
+| [1 · Handoff](docs/milestone-1.md) | Linux and NetBSD guests reached the same final bytes. |
+| [2 · Recovery](docs/milestone-2.md) | A replacement recovered the committed generation after a writer died. |
+| [3 · Ownership](docs/milestone-3.md) | A surviving majority took over after isolation and VM loss. |
+| [4 · Agreement](docs/milestone-4.md) | 128,000 schedules, 255,000 byte-for-byte checkpoint comparisons. |
+
+The [seven instructions](docs/machine.md) operate on four unsigned
+64-bit registers. Programs have no I/O or clock. Pure work may repeat.
+A checkpoint carries no native process image. Use one publication
+authority per computation. Independent active copies can fork.
+[Stop all writers before moving a directory](docs/operation.md#limits-and-recovery).
+
+[Core poster](docs/theseus-ccm-core.png) · [Full resolution](https://freecomputation.org/downloads/theseus-ccm-core.png) · [Native checks](https://github.com/freecomputation/theseus-ccm/actions) · [Cite](CITATION.cff) · [AGPL v3](LICENSE)

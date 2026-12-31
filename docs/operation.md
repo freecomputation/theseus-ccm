@@ -34,15 +34,15 @@ to stop. An interrupted publication may finish before exit.
 Exit 0 means success. Exit 10 means a suspended resume or graceful
 cancellation. Exit 1 indicates failure, including lock contention, a missing
 file or invalid state. Exit 64 indicates invalid arguments. Consult the
-Go API for error details. Treat a publication error as an unknown outcome.
-Call recover before inspecting the exported state. Never retry init as
-an automatic recovery action.
+Go API for error details. Discard returned state on error. A publication
+error leaves the outcome unknown. Call recover before inspecting the
+exported state. Never retry init as an automatic recovery action.
 
 ## Retrying a scheduled slice
 
 For a queue that can deliver a job twice, capture the input once with
-`Recover`. Save its 136-byte snapshot with the job. Reconstruct the same
-input with `Program.Restore` on every retry.
+`Recover`. Save its 136-byte snapshot and budget with the job. Restore
+the input with `Program.Restore` and reuse that budget on every retry.
 
 ```go
 next, err := ccm.ResumeIf(dir, input, budget)
@@ -60,11 +60,26 @@ same job. Run it with
 
 ## Start and restart
 
-Initialize once using the README example. Substitute the command below
-for the last resume to finish automatically.
+Work as an ordinary user in a checkout with a built worker and no
+existing `run` directory. This example uses the ID of the recorded
+experiment. Choose a fresh 16-byte ID for each independent computation.
 
 ```sh
-./theseus-ccm run run 333
+(
+  set -eu
+  mkdir -m 700 run
+  python3 - <<'PY'
+import json
+from pathlib import Path
+case = json.loads(Path("testdata/handoff.json").read_text())
+Path("run/program").write_bytes(bytes.fromhex(case["program"]))
+PY
+  ./theseus-ccm init run 00112233445566778899aabbccddeeff
+  rc=0
+  ./theseus-ccm resume run 777 || rc=$?
+  test "$rc" -eq 10
+  ./theseus-ccm run run 333
+)
 ```
 
 To resume after reboot, configure the host process manager to invoke the
@@ -119,22 +134,42 @@ file to pause. No network enumeration or peer solicitation occurs.
 
 ## Binary protocol
 
-One request per stream. Integers are big-endian. Request length is 152
-bytes plus the program. The first eight bytes are ASCII TCCMW001, followed
-by an eight-byte budget, a 136-byte snapshot and the immutable program
-through EOF. The reply is exactly 168 bytes, a 32-byte SHA-256 digest
-of the full request followed by the resulting snapshot. Only successful
-process exits with a valid reply are eligible for publication. This digest
-binds replies to requests. The SSH transport supplies peer authentication.
+Send one request to `theseus-ccm slice` and close stdin. Integers are
+big-endian. Each request occupies 152 bytes plus the [program](machine.md#program).
+
+| Stream | Fields in order |
+| --- | --- |
+| stdin | ASCII `TCCMW001`, 8-byte budget (1–10,000,000), 136-byte checkpoint, program through EOF |
+| stdout | 32-byte SHA-256 of the entire request, 136-byte successor checkpoint |
+
+Require exit 0 and exactly 168 reply bytes. The digest identifies the
+request. SSH supplies peer authentication. See the [checkpoint layout](machine.md#checkpoint).
+
+The [host example](../testdata/handoff.py) reads a [test vector](../testdata/handoff.json).
+Decode the program, ID and checkpoints from hex. Start at step zero and
+use each checkpoint as the input to the next request. Each worker exits
+after one reply. The host chooses the next worker and owns publication.
+Verify the request digest and complete result before committing.
+Go hosts can call `Program.VerifySlice` to replay a proposed transition.
+Publish only while the request's input remains current. An identical
+reply to a repeated request must not advance the computation twice.
+
+The three replies decode as follows. The last budget exceeds the
+remaining instruction count.
+
+| Budget | Steps | PC | Registers in order | Halted |
+| ---: | ---: | ---: | --- | --- |
+| 777 | 777 | 5 | 806, 1, 175279, 90855 | No |
+| 1379 | 2156 | 4 | 462, 1, 394009, 317982 | No |
+| 5000 | 4003 | 6 | 0, 1, 500500, 207088 | Yes |
 
 ## Limits and recovery
 
 There is one publication authority. A lost reply may repeat pure
 arithmetic, while only one successor is committed. The same program must
 remain in place for the entire session. Never use two independently copied
-directories as active coordinators. No lease election or replicated storage
-is implemented. Loss of the coordinator disk requires a backup. During a
-partition, a coordinator with no available workers waits.
+directories as active coordinators. Standalone mode relies on the local
+disk and a separate backup. A coordinator with no available workers waits.
 
 To relocate the coordinator, disable automatic restarts, stop it, run
 recover successfully and copy only program and state into an empty
