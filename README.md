@@ -37,3 +37,43 @@ must stop the source before starting the destination. Two independently
 copied checkpoints can fork.
 
 Licensed under the GNU Affero General Public License v3. See LICENSE.
+
+## Running an experiment
+
+Go 1.23 or later builds the backend. Python 3 is used only in the research
+harness and this example. Run as an ordinary account in a private local
+directory. Use a different 16-byte ID for each independent computation.
+The fixed ID here reproduces the measured run.
+
+```sh
+go test ./...
+CGO_ENABLED=0 go build -o theseus-ccm ./cmd/theseus-ccm
+mkdir -m 700 run
+python3 -c 'from pathlib import Path; Path("run/program").write_bytes(bytes.fromhex("010003e8 01010001 02020000 04030200 03000100 05000002 07000000"))'
+./theseus-ccm init run 00112233445566778899aabbccddeeff
+./theseus-ccm resume run 777
+echo "$?"     # 10, intentionally suspended
+./theseus-ccm resume run 5000
+echo "$?"     # 0, halted
+```
+
+The worker is silent. A scheduler supplies one positive instruction budget
+per invocation. Exit 10 means more work remains after a yield or exhausted
+budget. Exit 0 means successful initialization or a halted machine. Exit 64
+means invalid arguments. Exit 1 indicates an operational failure. Inspect the
+returned Go error through the library for diagnostics. No scheduler, startup
+task, privileged hooks or network service are installed.
+
+To transfer, quiesce all writers and copy only `program` and `state` to
+a new private directory. Use the destination's native worker and call
+`resume` there. Never reinitialize an existing computation. An absent or
+damaged checkpoint fails closed. Keep a separate backup before experiments.
+
+For embedded use, call `ccm.Decode`, then `Program.Start` or
+`Program.Restore`, followed by `Program.Advance` and `State.Snapshot`.
+Use `ccm.Initialize` and `ccm.Resume` for the same file transactions as
+the worker. Discard returned state on error.
+
+- [Execution rules and checkpoint layout](docs/machine.md)
+- [Milestone 1 trials and replication](docs/milestone-1.md)
+- [Native checks](https://github.com/freecomputation/theseus-ccm/actions)
