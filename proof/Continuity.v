@@ -86,15 +86,59 @@ Proof.
   rewrite (path xs), (path ys), equal. reflexivity.
 Qed.
 
+Lemma stale c t : fst t < fst c -> submit c t = c.
+Proof.
+  intro strict. unfold submit. destruct (Nat.eqb (fst c) (fst t)) eqn:E; [|reflexivity].
+  apply Nat.eqb_eq in E. rewrite E in strict.
+  exfalso. exact (Nat.lt_irrefl _ strict).
+Qed.
+
 Theorem stale_forever start c t ts : aligned start c -> fst t < fst c ->
   let later := fold_left submit ts c in submit later t = later.
 Proof.
-  intros H older later.
+  intros H older later. apply stale.
   destruct (continuity start c ts H) as [_ L].
-  assert (strict : fst t < fst later) by exact (Nat.lt_le_trans _ _ _ older L).
-  unfold submit. destruct (Nat.eqb (fst later) (fst t)) eqn:E; [|reflexivity].
-  apply Nat.eqb_eq in E. rewrite E in strict.
-  exfalso. exact (Nat.lt_irrefl _ strict).
+  exact (Nat.lt_le_trans _ _ _ older L).
+Qed.
+
+(* Already validated snapshots, one writer, atomic file replacements. *)
+Definition disk := (checkpoint * option (checkpoint * checkpoint))%type.
+Variable same : forall a b : checkpoint, {a = b} + {a <> b}.
+
+Definition recover (d : disk) : option checkpoint :=
+  match d with
+  | (s, None) => Some s
+  | (s, Some (a, b)) =>
+      if same s a then Some b else if same s b then Some b else None
+  end.
+
+Inductive cut := BeforeJournal | AfterJournal | AfterExport.
+
+Definition interrupted (d : disk) (a b : checkpoint) (p : cut) : disk :=
+  match p with
+  | BeforeJournal => d
+  | AfterJournal => (a, Some (a, b))
+  | AfterExport => (b, Some (a, b))
+  end.
+
+Lemma recover_cut d a b p : recover d = Some a ->
+  recover (interrupted d a b p) =
+  Some (match p with BeforeJournal => a | _ => b end).
+Proof.
+  intro H. destruct p; [exact H| |]; cbn [interrupted recover].
+  - destruct (same a a); congruence.
+  - destruct (same b a); [reflexivity|]. destruct (same b b); congruence.
+Qed.
+
+(* A retry after any cut has the same effect as one complete delivery. *)
+Theorem redelivery d n x k p : halted x = false -> recover d = Some (n, x) ->
+  let t := (n, S k) in
+  let next := submit (n, x) t in
+  option_map (fun c => submit c t) (recover (interrupted d (n, x) next p)) = Some next.
+Proof.
+  intros live ready t next. rewrite (recover_cut d (n, x) next p ready).
+  assert (once : submit next t = next) by (apply stale; exact (slice_progress n k x live)).
+  destruct p; [reflexivity| |]; exact (f_equal (@Some checkpoint) once).
 Qed.
 End Continuity.
 
@@ -102,3 +146,4 @@ Print Assumptions slice_progress.
 Print Assumptions continuity.
 Print Assumptions agreement.
 Print Assumptions stale_forever.
+Print Assumptions redelivery.

@@ -65,7 +65,16 @@ func TestPublicationFailures(t *testing.T) {
 					t.Fatal(file, post, got, e)
 				}
 			}
-			if v, e := Resume(dir, 1); e != nil || v.steps != want.steps+1 {
+			// Redeliver at every cut. Only the pre-commit cut needs work.
+			got, e := ResumeIf(dir, prev, 13)
+			if want == prev {
+				if e != nil || got != next {
+					t.Fatal(file, post, "retry", e)
+				}
+			} else if e != ErrStale {
+				t.Fatal(file, post, "duplicate", e)
+			}
+			if v, e := Resume(dir, 1); e != nil || v.steps != next.steps+1 {
 				t.Fatal(v, e)
 			}
 		}
