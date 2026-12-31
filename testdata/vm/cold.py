@@ -30,7 +30,7 @@ def expected(steps):
     return head + hashlib.sha256(head).digest()
 
 
-def initramfs(files):
+def initramfs(files, extra_dirs=()):
     buf = bytearray()
 
     def pad():
@@ -44,7 +44,7 @@ def initramfs(files):
         buf.extend(data)
         pad()
 
-    for directory in ("dev", "proc", "run", "tmp"):
+    for directory in ("dev", "proc", "run", "tmp", *extra_dirs):
         entry(directory, 0o40755)
     for name, data in files.items():
         entry(name, 0o100700, data)

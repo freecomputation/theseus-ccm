@@ -27,3 +27,14 @@ jobs:
           python3 testdata/vm/interrupt.py ./theseus-ccm
           python3 testdata/vm/restart.py ./theseus-ccm
           go test -race ./...
+      - name: Reject stale owners against a real etcd member
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/ccm-etcd"
+          (
+            cd "$RUNNER_TEMP/ccm-etcd"
+            sudo apt-get update -qq
+            apt-get download etcd-server
+            dpkg-deb -x etcd-server_*.deb member
+          )
+          ETCD="$RUNNER_TEMP/ccm-etcd/member/usr/bin/etcd" go test -count=1 -v -run '^TestRealFencing$' ./internal/quorum
